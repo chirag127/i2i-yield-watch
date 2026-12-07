@@ -11,7 +11,7 @@ Python 3.11+ package `i2i_watch` in `src/`. Entry point `src/i2i_watch/__main__.
 
 ## Flow
 
-1. `sources/i2i.py` fetches active borrower listings.
+1. `sources/i2i.py` lists active loans via direct HTTP (`client.list_loans`). Playwright XHR scraper is debug-only, behind `I2I_ALLOW_BROWSER_FALLBACK=1`.
 2. `transform.py` normalises raw rows into loan dicts.
 3. `scorer.py` computes the yield score, priority and sort order.
 4. `storage.py` writes state to `data/*.json` (default) or Firestore (`I2I_STORAGE=firebase`).
@@ -31,10 +31,10 @@ Python 3.11+ package `i2i_watch` in `src/`. Entry point `src/i2i_watch/__main__.
 
 ## Workflows
 
-`.github/workflows/`: `scrape.yml` (cron scrape, commit data back), `invest.yml`, `cancel.yml`, `wallet-check.yml`, `digest.yml`, `emi-report.yml`, `telegram-bot.yml`, `supervisor.yml`, `tick.yml`, `alert-drill.yml`, `ci.yml`, `deploy.yml`, `megalinter.yml`. Shared setup action: `.github/actions/setup-i2i/action.yml`.
+`.github/workflows/`: `scrape.yml` (no cron; dispatched by `tick.yml`/`supervisor.yml`; continuous `--iterations 0`, 30s poll, 60s state commits, self-handoff before 340-min timeout), `invest.yml`, `cancel.yml`, `wallet-check.yml`, `digest.yml`, `emi-report.yml`, `telegram-bot.yml`, `supervisor.yml`, `tick.yml`, `alert-drill.yml`, `ci.yml`, `deploy.yml` (own `*/5` cron, deploys `main`), `megalinter.yml`. Shared setup action: `.github/actions/setup-i2i/action.yml`.
 
 ## Dashboard
 
 `dashboard/` is a vanilla JS page that fetches `data/*.json`. Deployed to GitHub Pages.
 
-Note: README describes the scraper both as Playwright XHR interception and as direct HTTP with Playwright fallback. Check `sources/i2i.py` for the current path [GUESS: both exist].
+Scraper path (verified in `sources/i2i.py` `fetch_all_loans`): direct HTTP primary; failure raises unless `I2I_ALLOW_BROWSER_FALLBACK=1`.

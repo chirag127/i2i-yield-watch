@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/)
 [![Auto Scraper](https://github.com/chirag127/i2i-yield-watch/actions/workflows/scrape.yml/badge.svg)](https://github.com/chirag127/i2i-yield-watch/actions/workflows/scrape.yml)
 
-**What it is.** A hands-off watcher for the [i2iFunding](https://www.i2ifunding.com/) P2P lending marketplace. Every 15 minutes a GitHub Actions run performs three scraper passes at approximately five-minute spacing, scores each loan by yield/credit/priority, and alerts Telegram on newly-qualifying loans. State lives entirely in committed JSON files (git-as-DB) — no external database. An optional **real-money auto-investor** can place and reverse investments, gated safe-off by default.
+**What it is.** A hands-off watcher for the [i2iFunding](https://www.i2ifunding.com/) P2P lending marketplace. A continuous GitHub Actions job polls the listing every ~30 s (direct HTTP), scores each loan by yield/credit/priority, and alerts Telegram on newly-qualifying loans. State lives entirely in committed JSON files (git-as-DB) — no external database. An optional **real-money auto-investor** can place and reverse investments, gated safe-off by default.
 
 - **Live dashboard:** https://chirag127.github.io/i2i-yield-watch/
 - **GHP landing:** https://chirag127.github.io/i2i-yield-watch/
@@ -24,8 +24,8 @@
 
 ```mermaid
 flowchart LR
-  subgraph CI["GitHub Actions (cron every 15 min)"]
-    S["Playwright XHR scraper<br/>sources/i2i.py"] --> T["transform.py<br/>normalise rows"]
+  subgraph CI["GitHub Actions (continuous scrape.yml, ~30s poll)"]
+    S["Direct-HTTP listing<br/>sources/i2i.py"] --> T["transform.py<br/>normalise rows"]
     T --> SC["scorer.py<br/>yield score + priority"]
     SC --> ST["storage.py<br/>git-as-DB: data/*.json"]
     ST --> N{"new / changed<br/>qualifying loans?"}
@@ -45,21 +45,13 @@ flowchart LR
 
 ## How it works
 
-### Scraper (Playwright XHR interception)
+### Scraper (direct HTTP)
 
-Direct HTTP calls to `api.i2ifunding.com` are blocked (502). The i2iFunding Angular SPA fires its own `getActiveFilteredBorrowers` XHR on page load, which succeeds from a real browser context. `page.evaluate(fetch)` is CORS-blocked. The scraper:
-
-1. Attaches a `page.on("response", ...)` listener **before** navigation.
-2. `page.goto(TARGET_URL)` — Angular fires `getActiveFilteredBorrowers` XHR, listener captures it.
-3. Waits 8 s for the initial batch (page 1, ~10 rows).
-4. Clicks "Show More" in a loop until the row count stabilises — captures each additional XHR page.
-5. Returns deduplicated rows keyed by `pl_bloan_id`.
-
-Whole-session retry up to 3× with backoff.
+`sources/i2i.fetch_all_loans` lists loans via direct HTTP (`client.list_loans`, auto-login, session reused across passes). If direct HTTP fails the run fails loudly. A Playwright XHR-interception scraper (captures `getActiveFilteredBorrowers`, clicks "Show More", 3× retry) exists only as a manual debug fallback, enabled by `I2I_ALLOW_BROWSER_FALLBACK=1` plus the `browser` extra; CI never installs it.
 
 ### Storage — git-as-DB (JSON)
 
-State is stored as JSON files in `data/`, committed back to `main` after every CI run. **No external database required.** Firebase/Firestore was removed — the free tier 429'd under the 2× self-loop cadence.
+State is stored as JSON files in `data/`, committed back to `main` every ~60 s by a companion loop inside the scraper job. **No external database required.** Firebase/Firestore was removed as default after free-tier 429 errors.
 
 | File | Contents |
 |------|----------|
@@ -77,7 +69,7 @@ Set `I2I_STORAGE=firebase` to re-enable Firestore (requires `FIREBASE_SA_JSON` s
 
 Single Telegram bot `oriz127_bot`. Notify logic:
 
-- **NEW loans only** — a loan is announced once, the first time it appears AND its rate exceeds `NOTIFY_MIN_RATE_PCT` (default 40%). Loan IDs are persisted in `data/notify-state.json`; the set never re-notifies an already-seen ID.
+- **NEW loans only** — a loan is announced once, the first time it appears AND its rate exceeds `NOTIFY_MIN_RATE_PCT` (default 40%). Notified loan IDs are persisted in `data/notifications-sent.json` (`data/notify-state.json` holds the qualifying-set / `notifiedAt` state); the set never re-notifies an already-seen ID.
 - **LOUD tier** — any loan with rate **> `NOTIFY_HIGH_RATE_PCT`** (default 100) fires an immediate loud alert the moment it appears (or crosses the threshold), independent of the standard change-only tier — so a fresh >100% auto-invest candidate never goes unnoticed.
 - **Qualifying-set change** — if the set of loans above the threshold changes (any loan added or dropped), a summary fires.
 - **Periodic digest** — if `I2I_DIGEST_HOURS` is set, a full digest fires that often regardless of change.
@@ -85,7 +77,7 @@ Single Telegram bot `oriz127_bot`. Notify logic:
 
 ### Dashboard
 
-Static GitHub Pages site at `chirag127.github.io/i2i-yield-watch`. Reads the committed JSON files via plain `fetch('./data/...')` — no Firebase SDK, no browser Firestore. Updated on every successful CI run (deploy job pulls latest `main` after scrape commits data back).
+Static GitHub Pages site at `chirag127.github.io/i2i-yield-watch`. Reads the committed JSON files via plain `fetch('./data/...')` — no Firebase SDK, no browser Firestore. Deployed by `deploy.yml` on its own `*/5 * * * *` cron — it publishes whatever is on `main`.
 
 Features: Active / Archived tabs, month pills, rate/priority/credit/product filters, search, sort, pagination, 4 charts, keyboard shortcuts (`/` search, `←→` page, `R` reset, `1/2` tabs, `F` filter toggle), dark/light theme.
 
@@ -132,21 +124,21 @@ Dispatching uses `GITHUB_TOKEN` with `actions: write` (per GitHub docs, `workflo
 
 ### CI — GitHub Actions (`scrape.yml`)
 
-- **Cron:** `3,18,33,48 * * * *` (every 15 min, UTC). GitHub schedules are best-effort, so the three-pass loop provides the practical five-minute cadence while the job is running.
-- **Self-loop:** each cron fires `--iterations 3 --interval 300` — passes run at approximately 0, 5, and 10 minutes. Telegram notifications are emitted after each pass; state and Pages are published after the batch. The job normally completes before the next 15-minute tick, so queued runs are not cancelled.
+- **No schedule:** triggered by `workflow_dispatch` or `repository_dispatch: tick`. `tick.yml` (5-min cron) dispatches it only when no scraper run is alive.
+- **Continuous:** `--iterations 0 --interval ${POLL_INTERVAL_S:-30}` under a 340-min timeout; ~330 min in it commits state, dispatches a successor and exits (self-handoff).
 - **Concurrency:** `group: scraper`, `cancel-in-progress: false` — queued, never skipped.
-- **Data commit:** stages only the scraper-owned files (`data/active-loans.json`, `notify-*.json`, `stats.json`, `runs.json`, `archive/`), restores the git-crypt-decrypted `.env`/SA blob, then `fetch + rebase + push` with a retry loop — **the job fails loudly if the data commit is not pushed**, so a green run always means fresh data reached `main` (no more silent stale dashboard).
-- **Deploy:** after scrape succeeds, build `_site/` (dashboard HTML/JS/CSS + `data/`), upload as Pages artifact, deploy.
+- **Data commit:** every 60 s, stages only the scraper-owned files (`data/active-loans.json`, `notify-*.json`, `stats.json`, `runs.json`, `archive/`), restores the git-crypt-decrypted `.env`/SA blob, then `fetch + rebase + push` with a retry loop — **the job fails loudly if the data commit is not pushed**, so a green run always means fresh data reached `main` (no more silent stale dashboard).
+- **Deploy:** separate `deploy.yml` (`*/5 * * * *`) deploys whatever is on `main`.
 - **Failure alert:** `if: failure()` step pings Telegram with the run's start time + failing step, so a stale alert from an old failed run can never be mistaken for a live one.
 
 ### Auto-investor (`invest.py` / `cancel.py`) — REAL MONEY
 
-Places (and reverses) investments via **direct HTTP** to the i2i API with **auto-login** for fresh tokens each run. The loan *listing* still comes from the Playwright scraper (the one endpoint that reliably blocks direct HTTP); login + `walletAndFund` + `loandetailtoinvest` + `investorNow` + `cancel/funding` are plain `urllib` calls carrying browser-parity headers (Origin/Referer/UA). If a money POST 502s/403s even so, that one call retries inside a Playwright browser context (fallback).
+Places (and reverses) investments via **direct HTTP** to the i2i API with **auto-login** for fresh tokens each run. The loan *listing* also uses direct HTTP (`sources/i2i.py`); login + `walletAndFund` + `loandetailtoinvest` + `investorNow` + `cancel/funding` are plain `urllib` calls carrying browser-parity headers (Origin/Referer/UA). If a money POST 502s/403s even so, that one call retries inside a Playwright browser context (fallback).
 
 Modular split: `config.py` (all tunables), `auth.py` (AES login), `client.py` (all HTTP, one place), `invest.py` (pure select/rank/size/EMI + orchestrator), `cancel.py` (thin).
 
 - **Login:** POST `.../login/` with `usr_password` AES-encrypted exactly as the SPA does (CryptoJS `AES.encrypt(pw, "kXyb3gzU")`; passphrase lifted from i2i's `main.js`, proven by decrypting a captured login blob). Fresh `session_id` + `csrf_token` every run — token expiry is a non-issue. **Auth chain:** auto-login is the primary path; `I2I_CSRF_TOKEN` + `I2I_SESSION_ID` (captured from a HAR) are used only as a fallback if login fails or no creds are set — session tokens expire, so they must never be the primary auth.
-- **Select + rank:** loans with rate **strictly > `AUTOINVEST_MIN_RATE_PCT`** (default **100**) **AND** credit score **>= 500** (centralized in `src/i2i_watch/config.py` — a missing credit score is imputed 720 and *passes* the gate; never treated as 0), ranked rate desc then `bloan_cibil_score` desc.
+- **Select + rank:** loans with rate **strictly > `AUTOINVEST_MIN_RATE_PCT`** (default **100**) **AND** credit score **>= 500** (centralized in `src/i2i_watch/config.py` — a missing credit score is imputed 720 and *passes* the gate; never treated as 0), ranked rate desc, then credit score desc, then tenure desc (`invest.select`; `scorer.sort_loans` adds income/amount tie-breaks).
 - **Size:** `min(PER_LOAN_CAP, amtLeft, wallet)`, floored to `invest_multiple_value` and whole rupees, skipped if `< INVEST_MIN_AMOUNT`. A run keeps going down the ranked list until the wallet is exhausted (no per-run cap).
 - **Dry-run default** — prints the plan, places nothing. `--live` places for real (requires `I2I_TXN_PIN`). Any error mid-run STOPS.
 
@@ -193,6 +185,8 @@ gets first pick of every qualifying loan. Both accounts gate at **>100%**
 
 ## Environment variables
 
+Credit gate is not an env var: `AUTOINVEST_MIN_CREDIT_SCORE = 500.0` is hardcoded in `src/i2i_watch/config.py` (no-score loans imputed 720 and pass).
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `I2I_STORAGE` | `json` | `json` (git-as-DB) or `firebase` (Firestore) |
@@ -200,7 +194,6 @@ gets first pick of every qualifying loan. Both accounts gate at **>100%**
 | `NOTIFY_HIGH_RATE_PCT` | `100` | **LOUD alert gate** — fires the moment a loan exceeds this (auto-invest candidate), even if the standard set is unchanged |
 | `I2I_DIGEST_HOURS` | unset | Re-send the qualifying set every N hours even when unchanged (so a stable market never goes silent) |
 | `AUTOINVEST_MIN_RATE_PCT` | `100` | **Auto-invest gate** — place real money only on rate **>** this |
-| `AUTOINVEST_MIN_CREDIT_SCORE` | `500` in `src/i2i_watch/config.py` | **Centralized credit gate** — skip loans with score **<500** (no-score loans are imputed 720 and pass); not a workflow/account override |
 | `IDLE_WATCHDOG_DAYS` | `3` | After this many days with no qualifying loan, send a silent Telegram nudge |
 | `IDLE_WATCHDOG_LOUD` | `false` | Make the idle nudge a loud (buzzing) alert |
 | `WALLET_ALERT_THRESHOLD` | `10000` | Below this Rs investable escrow, the wallet-check ping becomes a LOUD alert |
@@ -211,11 +204,13 @@ gets first pick of every qualifying loan. Both accounts gate at **>100%**
 | `I2I_TXN_PIN` | — | Transaction PIN required to place/cancel (`--live`) |
 | `I2I_ACCOUNTS` | `chirag` | Comma-separated portfolio account names |
 | `I2I_ACCOUNT` | first in `I2I_ACCOUNTS` | Account for this run (`--account` overrides) |
-| `I2I_NEERU_*` | — | Secondary-account envs: `I2I_NEERU_EMAIL`, `I2I_NEERU_PASSWORD`, `I2I_NEERU_TXN_PIN`, `I2I_NEERU_AUTOINVEST_MIN_RATE_PCT` (default 100), the centralized credit gate from `src/i2i_watch/config.py`… |
+| `I2I_NEERU_*` | — | Secondary-account envs: `I2I_NEERU_EMAIL`, `I2I_NEERU_PASSWORD`, `I2I_NEERU_TXN_PIN`, `I2I_NEERU_AUTOINVEST_MIN_RATE_PCT` (default 100) |
 | `PRIORITY_HIGH_RATE_PCT` | `70` | Rate threshold for VERY_HIGH priority LABEL (display only) |
 | `PRIORITY_MEDIUM_RATE_PCT` | `50` | Rate threshold for MEDIUM priority LABEL (display only) |
 | `LISTING_MIN_ROWS` | `1` | Refuse to overwrite state when a scrape returns fewer rows; protects against empty/outage responses |
-
+| `TOPUP_MIN_RATE_PCT` | `150` | `topup` triggers only for loans with rate **>** this |
+| `I2I_ALLOW_BROWSER_FALLBACK` | unset | `1` enables the Playwright debug fallback when direct-HTTP listing fails |
+| `POLL_INTERVAL_S` | `30` | Repo variable: seconds between scraper passes in CI (`--interval`) |
 | `TELEGRAM_ENABLED` | `false` | Enable Telegram notifications |
 | `TELEGRAM_BOT_TOKEN` | — | Bot token for `oriz127_bot` |
 | `TELEGRAM_CHAT_ID` | — | Target chat/channel ID |
@@ -261,7 +256,13 @@ src/i2i_watch/
   topup.py           Escrow top-up (UPI/Paytm checkout)
   notify/
     channels.py      Telegram + ntfy senders
-  __main__.py        CLI entry point (invest/cancel/wallet/config/digest)
+  bot.py             Telegram command bot
+  drill.py           Synthetic alert drill
+  emireport.py       EMI-status analytics snapshot
+  auth.py            AES login
+  config.py          Gates and defaults
+  util.py            Helpers (tenure_months, …)
+  __main__.py        CLI entry point (scrape loop; invest/cancel/topup/wallet/config/digest/drill-alert/emireport)
 
 dashboard/
   index.html         Single-page app shell
@@ -277,12 +278,22 @@ data/                git-as-DB state (committed by CI)
   notify-state.json
   notifications-sent.json
   runs.json
+  telegram-bot-state.json    bot getUpdates offset
   archive/
 
-.github/workflows/scrape.yml        Cron + self-loop + commit-data-back + deploy
+.github/workflows/scrape.yml        Continuous scraper (--iterations 0), 60s state commits, self-handoff
+.github/workflows/tick.yml          5-min pinger: restarts dead scraper/bot
+.github/workflows/deploy.yml        Pages deploy every 5 min
+.github/workflows/telegram-bot.yml  Continuous Telegram command bot
 .github/workflows/invest.yml        REAL-MONEY auto-invest (chirag then neeru)
 .github/workflows/wallet-check.yml  Daily investable-escrow Telegram ping
 .github/workflows/digest.yml        Weekly portfolio summary to Telegram
+.github/workflows/cancel.yml        Reverse fundings
+.github/workflows/emi-report.yml    EMI-status snapshot
+.github/workflows/supervisor.yml    workflow_run supervisor: restarts scraper/bot if none alive
+.github/workflows/alert-drill.yml   Synthetic alert drill
+.github/workflows/ci.yml            Tests
+.github/workflows/megalinter.yml    Lint
 
 scripts/dispatch_tick.sh            Fire a repository_dispatch tick (cron pinger)
 ```
@@ -290,9 +301,10 @@ scripts/dispatch_tick.sh            Fire a repository_dispatch tick (cron pinger
 ## Reliability: external cron pinger (optional)
 
 GitHub's free-tier cron is best-effort — ticks can arrive late or be skipped
-under load (observed ~30-40 min effective even with a 15-min schedule).
+under load (measured here: a */5 cron fired every ~3.5h, per supervisor.yml).
 `scrape.yml` already listens for a `repository_dispatch` event of type `tick`,
-so you can get TRUE sub-15-min polling from a free external pinger:
+so an external pinger can hit `tick.yml`/`scrape.yml` when GitHub cron lags.
+The scraper already polls every ~30 s; a tick only restarts a dead run.
 
 1. Create a fine-grained PAT (`repo` → `actions: write`) and store it as the
    `I2I_DISPATCH_TOKEN` secret.
@@ -304,8 +316,8 @@ so you can get TRUE sub-15-min polling from a free external pinger:
      -H "Accept: application/vnd.github+json" \
      -d '{"event_type":"tick"}'
    ```
-   Each ping fires a scrape run; the self-loop + per-run dedup make it
-   idempotent, so a late/duplicate ping is harmless. `scripts/dispatch_tick.sh`
+   A tick while the scraper is alive is a no-op (concurrency queue + dedup),
+   so a late/duplicate ping is harmless. `scripts/dispatch_tick.sh`
    wraps this exact call (reads `I2I_DISPATCH_TOKEN`).
 
 ---
@@ -324,7 +336,7 @@ Issues and PRs welcome. Conventional commits are the changelog. Keep the public/
 
 ## Status
 
-Stable and running in production (three scraper passes at roughly five-minute spacing inside a 15-minute GitHub Actions run, plus the optional invest window).
+Stable and running in production (continuous ~30 s scraper, plus the optional invest window).
 
 ## Disclaimer
 

@@ -18,7 +18,7 @@ playwright install chromium
 
 ## Scrape loop (default, no subcommand)
 
-`py -m i2i_watch --iterations 1 -v`. Flags: `--iterations`, `--interval`, `--reset-notify-state`, `--account`. Needs network.
+`py -m i2i_watch --iterations 1 -v`. Flags: `--iterations` (default 1; `0` = forever), `--interval` (default 60 s), `--reset-notify-state`, `--account`. CI runs `--iterations 0 --interval ${POLL_INTERVAL_S:-30}`. Needs network.
 
 ## Subcommands
 

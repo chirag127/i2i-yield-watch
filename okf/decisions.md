@@ -12,4 +12,4 @@ generated: {by: claude-code, at: 2026-12-07}
 - **Notify new only**: a loan is announced once, tracked in notify state files.
 - **Safe-off money**: invest, cancel and top-up are dry-run unless `--live`. Default invest gate is rate above 100%.
 - **PII boundary**: this repo is public. Account and borrower data lives in a separate private repo, enforced by `tests/test_pii_boundary.py`.
-- **Cron reliability**: concurrency queue, rebase before push, failure ping to Telegram.
+- **Cron reliability**: continuous scraper job with self-handoff; `tick.yml` (5-min cron) and `supervisor.yml` (workflow_run) restart dead runs; deploy split into `deploy.yml`; concurrency queue, rebase before push, failure ping to Telegram.
