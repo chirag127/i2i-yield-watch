@@ -14,10 +14,12 @@ name: i2i EMI-Status Report
 #   Set it with:  gh secret set I2I_DATA_PAT --repo chirag127/i2i-yield-watch
 #   (values via stdin, never on the command line)
 
+#
+# PAUSED 2026-12-10: manual dispatch only. Since 2026-11-26 every run failed:
+# auto-login fails and the fallback tokens get HTTP 403, and the target repo
+# chirag127/i2i-funding-data is archived (pushes are rejected). Restore the
+# daily cron only after fixing login and unarchiving the data repo.
 on:
-  schedule:
-    # Daily 08:00 UTC (13:30 IST) — plus any manual dispatch.
-    - cron: "0 8 * * *"
   workflow_dispatch: {}
 
 permissions:

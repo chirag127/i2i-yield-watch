@@ -92,7 +92,7 @@ Message the same bot to **re-trigger workflows on demand** — no need to wait f
 | `/scrape` | forces a fresh market scrape + notifications |
 | `/wallet` | checks investable escrow balance (all accounts) |
 | `/digest` | sends the portfolio digest |
-| `/emireport` | refreshes the EMI-status snapshot |
+| `/emireport` | refreshes the EMI-status snapshot (paused; fails until login and the data repo are restored) |
 | `/status` | replies with the latest dashboard stats (no dispatch) |
 | `/ping` | liveness check |
 
@@ -289,7 +289,7 @@ data/                git-as-DB state (committed by CI)
 .github/workflows/wallet-check.yml  Daily investable-escrow Telegram ping
 .github/workflows/digest.yml        Weekly portfolio summary to Telegram
 .github/workflows/cancel.yml        Reverse fundings
-.github/workflows/emi-report.yml    EMI-status snapshot
+.github/workflows/emi-report.yml    EMI-status snapshot (paused: manual only, target data repo archived)
 .github/workflows/supervisor.yml    workflow_run supervisor: restarts scraper/bot if none alive
 .github/workflows/alert-drill.yml   Synthetic alert drill
 .github/workflows/ci.yml            Tests
