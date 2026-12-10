@@ -2,18 +2,7 @@
 
 i2iFunding high-yield loan watch.
 
-> Self-contained rules. Source of truth: chirag127/workspace/knowledge/. Manual sync.
-
-<!-- CANONICAL-RULES v1 (manual sync — source of truth: chirag127/workspace/knowledge/) -->
-<!--
-  This block is copied verbatim into every active repo's AGENTS.md so rules
-  enforce even when the repo is cloned/opened standalone (outside the workspace
-  umbrella). MANUAL SYNC: when a rule changes, edit the source in
-  workspace/knowledge/ AND hand-update this block in each repo. The v1 marker
-  makes stale copies greppable. Full rule text lives in workspace/knowledge/.
--->
-
-## Fleet rules (canonical — apply on every task)
+## Repository rules
 
 ### Prose + output
 - **Caveman/terse.** Drop articles, filler, pleasantries, hedging. Fragments > sentences. Answer in word 1 — no preamble, no restatement. Code/data BEFORE prose. Explanation ≤3 lines trivial, ≤10 complex. Concrete not abstract (file:line, exact command, next action). Same terseness for commit messages, PR/issue bodies, code comments. Full sentences ONLY for irreversible-action confirmations (`rm -rf`, force-push, `DROP TABLE`, prod deploy).
@@ -43,7 +32,6 @@ i2iFunding high-yield loan watch.
 ### Interaction (STT-friendly)
 - User uses speech-to-text: infer intent from typos/homophones, pick the most-likely reading, STATE it, proceed. Don't ask the user to re-type. Ask only when truly blocked.
 
-<!-- /CANONICAL-RULES v1 -->
 
 ## Project-specific (this repo)
 
@@ -60,5 +48,3 @@ Python scraper repo (git-as-DB, GitHub Actions cron).
 - **`chirag127/i2i-portfolio-data` (PRIVATE)** — the sibling repo holding the personal i2iFunding **account data**: 151 borrowers' names + per-loan amounts, investor ID, escrow a/c no, PAN, CIBIL report, agreements, EMI/return analysis. Its README states this **must stay private**.
 - **THIS repo (`i2i-yield-watch`) is PUBLIC** (live GitHub Pages dashboard). Therefore: **NEVER commit or move borrower PII / PAN / CIBIL / escrow / account data into this repo.** Direct such data to the private `i2i-portfolio-data` only. This repo holds tooling + anonymised aggregate stats (avg rate, counts) — no personal data.
 - Split of concerns: `i2i-yield-watch` = automation (scrape, score, notify, invest/cancel) + public dashboard; `i2i-portfolio-data` = the operator's own private account records + analysis. Keep them separate; do not merge PII across the public/private boundary.
-
-## OKF
