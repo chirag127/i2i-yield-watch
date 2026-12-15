@@ -1,26 +1,5 @@
 [
   {
-    "runId": "run_1797304737003",
-    "startedAt": "2026-12-15T03:18:57.003048Z",
-    "completedAt": "2026-12-15T03:19:05.664795Z",
-    "loansFound": 11,
-    "newLoans": 0,
-    "loansArchived": 0,
-    "qualifyingLoans": 0,
-    "newQualifyingLoans": 0,
-    "droppedQualifyingLoans": 0,
-    "loudTierLoans": 0,
-    "loudTierSent": false,
-    "rateThreshold": 34.99,
-    "highRateThreshold": 100.0,
-    "errors": [],
-    "notificationsSent": {
-      "telegram": false,
-      "ntfy": false
-    },
-    "updatedAt": "2026-12-15T03:19:05.665496Z"
-  },
-  {
     "runId": "run_1797304775668",
     "startedAt": "2026-12-15T03:19:35.668706Z",
     "completedAt": "2026-12-15T03:19:43.097464Z",
@@ -4198,5 +4177,26 @@
       "ntfy": false
     },
     "updatedAt": "2026-12-15T05:24:39.497207Z"
+  },
+  {
+    "runId": "run_1797312309500",
+    "startedAt": "2026-12-15T05:25:09.500074Z",
+    "completedAt": "2026-12-15T05:25:20.098806Z",
+    "loansFound": 20,
+    "newLoans": 0,
+    "loansArchived": 1,
+    "qualifyingLoans": 0,
+    "newQualifyingLoans": 0,
+    "droppedQualifyingLoans": 0,
+    "loudTierLoans": 0,
+    "loudTierSent": false,
+    "rateThreshold": 34.99,
+    "highRateThreshold": 100.0,
+    "errors": [],
+    "notificationsSent": {
+      "telegram": false,
+      "ntfy": false
+    },
+    "updatedAt": "2026-12-15T05:25:20.099364Z"
   }
 ]
